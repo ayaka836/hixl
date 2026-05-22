@@ -80,6 +80,7 @@ class AdxlInnerEngine {
   Status ParseChannelPoolConfig(const std::map<AscendString, AscendString> &json_options);
   Status ParseFabricMemoryCapacity(const std::map<AscendString, AscendString> &json_options) const;
   Status ParseFabricMemoryStartAddress(const std::map<AscendString, AscendString> &json_options) const;
+  Status ParseCommResourceListenPortConfig(const std::map<AscendString, AscendString> &json_options);
   Status ConnectWhenTransfer(const AscendString &remote_engine, int32_t timeout_in_millis = 3000);
   Status ParseBufferPoolParams(const std::map<AscendString, AscendString> &options, uint64_t &buffer_size,
                                uint64_t &npu_pool_size);

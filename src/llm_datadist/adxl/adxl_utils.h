@@ -32,6 +32,7 @@ constexpr const char* OPTION_LOW_WATERLINE = "channel_pool.low_waterline";
 constexpr const char* OPTION_MAX_FABRIC_MEMORY_CAPACITY = "fabric_memory.max_capacity";
 constexpr const char* OPTION_FABRIC_MEMORY_START_ADDRESS_TB = "fabric_memory.start_address";
 constexpr const char* OPTION_TASK_STREAM_NUM = "fabric_memory.task_stream_num";
+constexpr const char* OPTION_COMM_RESOURCE_CONFIG_LISTEN_PORT = "comm_resource_config.listen_port";
 
 constexpr int kDefaultMaxChannel = 512;
 bool NeedErrorLog(Status status);

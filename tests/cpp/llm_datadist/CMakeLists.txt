@@ -25,6 +25,7 @@ set(LLM_DATADIST_TEST_FILES
         segment_table_unittest.cc
         statistic_manager_unittest.cc
         fabric_mem_transfer_service_unittest.cc
+        rank_table_generator_unittest.cc
         virtual_memory_manager_unittest.cc
         control_msg_handler_unittest.cc
 )
