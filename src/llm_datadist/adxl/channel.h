@@ -58,6 +58,9 @@ using AsyncResource = std::pair<aclrtStream, aclrtEvent>;
 struct AsyncRecord {
   std::vector<AsyncResource> async_resources;
   std::chrono::steady_clock::time_point real_start;
+  uint64_t query_count{0U};
+  size_t descriptor_count{0U};
+  TransferOp operation{WRITE};
 };
 
 class BufferedTransfer {

@@ -9,6 +9,7 @@
  */
 
 #include "engine_factory.h"
+#include <unistd.h>
 #include "nlohmann/json.hpp"
 #include "hixl_engine.h"
 #include "adxl/adxl_inner_engine.h"
@@ -20,6 +21,8 @@ std::unique_ptr<Engine> EngineFactory::CreateEngine(const std::string local_engi
                                                     const std::map<AscendString, AscendString> &options) {
   const auto &it = options.find(adxl::OPTION_LOCAL_COMM_RES);
   if (it == options.end()) {
+    static constexpr char kMessage[] = "[HixlDiag][Factory] selected AdxlEngine: local_comm_res is absent\n";
+    (void)::write(STDERR_FILENO, kMessage, sizeof(kMessage) - 1U);
     return std::make_unique<AdxlEngine>(AscendString(local_engine.c_str()));
   }
   bool use_hixl = false;
@@ -33,8 +36,13 @@ std::unique_ptr<Engine> EngineFactory::CreateEngine(const std::string local_engi
     return nullptr;
   }
   if (use_hixl) {
+    static constexpr char kMessage[] = "[HixlDiag][Factory] selected HixlEngine: local_comm_res version=1.3\n";
+    (void)::write(STDERR_FILENO, kMessage, sizeof(kMessage) - 1U);
     return std::make_unique<HixlEngine>(AscendString(local_engine.c_str()));
   }
+  static constexpr char kMessage[] =
+      "[HixlDiag][Factory] selected AdxlEngine: local_comm_res version is not 1.3\n";
+  (void)::write(STDERR_FILENO, kMessage, sizeof(kMessage) - 1U);
   return std::make_unique<AdxlEngine>(AscendString(local_engine.c_str()));
 }
 }  // namespace hixl

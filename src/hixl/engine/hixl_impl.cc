@@ -9,6 +9,7 @@
  */
 
 #include <mutex>
+#include <unistd.h>
 #include "hixl/hixl.h"
 #include "common/hixl_checker.h"
 #include "common/hixl_utils.h"
@@ -188,6 +189,11 @@ Hixl::~Hixl() {
 }
 
 Status Hixl::Initialize(const AscendString &local_engine, const std::map<AscendString, AscendString> &options) {
+  static std::once_flag once;
+  std::call_once(once, []() {
+    static constexpr char kMessage[] = "[HixlDiag][API] Hixl::Initialize entered\n";
+    (void)::write(STDERR_FILENO, kMessage, sizeof(kMessage) - 1U);
+  });
   HIXL_LOGI("Hixl initialize start");
   auto impl = llm::MakeUnique<HixlImpl>(local_engine);
   HIXL_CHK_BOOL_RET_STATUS(impl != nullptr, FAILED, "impl is nullptr, check Hixl construct");
@@ -276,6 +282,11 @@ Status Hixl::TransferAsync(const AscendString &remote_engine,
                            const std::vector<TransferOpDesc> &op_descs,
                            const TransferArgs &optional_args,
                            TransferReq &req) {
+  static std::once_flag once;
+  std::call_once(once, []() {
+    static constexpr char kMessage[] = "[HixlDiag][API] Hixl::TransferAsync entered\n";
+    (void)::write(STDERR_FILENO, kMessage, sizeof(kMessage) - 1U);
+  });
   HIXL_CHK_BOOL_RET_STATUS(impl_ != nullptr, FAILED, "HixlImpl is nullptr, check Hixl init.");
   const auto ret = impl_->TransferAsync(remote_engine, operation, op_descs, optional_args, req);
   HIXL_CHK_BOOL_RET_STATUS(ret == SUCCESS, ret,
@@ -287,6 +298,11 @@ Status Hixl::TransferAsync(const AscendString &remote_engine,
 }
 
 Status Hixl::GetTransferStatus(const TransferReq &req, TransferStatus &status) {
+  static std::once_flag once;
+  std::call_once(once, []() {
+    static constexpr char kMessage[] = "[HixlDiag][API] Hixl::GetTransferStatus entered\n";
+    (void)::write(STDERR_FILENO, kMessage, sizeof(kMessage) - 1U);
+  });
   HIXL_CHK_BOOL_RET_STATUS(impl_ != nullptr, FAILED, "Impl is nullptr, check Hixl init.");
   HIXL_CHK_BOOL_RET_STATUS(req != nullptr, FAILED, "Req is nullptr, check req.");
   const auto ret = impl_->GetTransferStatus(req, status);

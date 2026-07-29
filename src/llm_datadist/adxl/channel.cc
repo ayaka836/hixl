@@ -9,6 +9,7 @@
  */
 
 #include "channel.h"
+#include <cstdio>
 #include <mutex>
 #include <fcntl.h>
 #include <unistd.h>
@@ -219,6 +220,9 @@ Status Channel::TransferAsync(TransferOp operation,
   aclrtStream stream = nullptr;
   ADXL_CHK_STATUS_RET(stream_pool_->TryAllocStream(stream), "Stream pool get stream failed.");
   auto id = reinterpret_cast<uint64_t>(req);
+  std::fprintf(stderr, "[HixlDiag][Channel] submit begin. req=%lu op=%s descriptors=%zu stream=%p\n", id,
+               operation == READ ? "read" : "write", op_descs.size(), stream);
+  std::fflush(stderr);
   aclrtEvent event = nullptr;
   LLM_DISMISSABLE_GUARD(fail_guard, ([&]() {
     if (event != nullptr) {
@@ -229,13 +233,27 @@ Status Channel::TransferAsync(TransferOp operation,
     }
   }));
   const auto transfer_start = std::chrono::steady_clock::now();
-  ADXL_CHK_STATUS_RET(TransferAsync(operation, op_descs, stream), "Channel transfer async failed.");
-  LLM_CHK_ACL_RET(aclrtCreateEvent(&event));
-  LLM_CHK_ACL_RET(aclrtRecordEvent(event, stream));
+  const auto transfer_ret = TransferAsync(operation, op_descs, stream);
+  std::fprintf(stderr, "[HixlDiag][Channel] HCCL batches returned. req=%lu ret=%u\n", id, transfer_ret);
+  std::fflush(stderr);
+  ADXL_CHK_STATUS_RET(transfer_ret, "Channel transfer async failed.");
+  const auto create_event_ret = aclrtCreateEvent(&event);
+  std::fprintf(stderr, "[HixlDiag][Channel] create event returned. req=%lu event=%p ret=%d\n", id, event,
+               create_event_ret);
+  std::fflush(stderr);
+  LLM_CHK_ACL_RET(create_event_ret);
+  const auto record_event_ret = aclrtRecordEvent(event, stream);
+  std::fprintf(stderr, "[HixlDiag][Channel] record event returned. req=%lu event=%p stream=%p ret=%d\n", id, event,
+               stream, record_event_ret);
+  std::fflush(stderr);
+  LLM_CHK_ACL_RET(record_event_ret);
   std::lock_guard<std::mutex> lock(transfer_reqs_mutex_);
   std::vector<AsyncResource> async_resources;
   async_resources.emplace_back(event, stream);
-  req_2_async_record_[id] = AsyncRecord{std::move(async_resources), transfer_start};
+  req_2_async_record_[id] =
+      AsyncRecord{std::move(async_resources), transfer_start, 0U, op_descs.size(), operation};
+  std::fprintf(stderr, "[HixlDiag][Channel] submit tracked. req=%lu event=%p stream=%p\n", id, event, stream);
+  std::fflush(stderr);
   LLM_DISMISS_GUARD(fail_guard);
   return SUCCESS;
 }
@@ -250,13 +268,23 @@ Status Channel::GetTransferStatus(const TransferReq &req, TransferStatus &status
     return FAILED;
   }
 
-  const auto &async_resources = it->second.async_resources;
+  auto &record = it->second;
+  const auto &async_resources = record.async_resources;
   ADXL_CHK_BOOL_RET_STATUS(!async_resources.empty(), FAILED, "Failed to get request async resources.");
   auto event = async_resources[0].first;
   auto stream = async_resources[0].second;
   aclrtEventRecordedStatus event_status{};
   auto ret = aclrtQueryEventStatus(event, &event_status);
+  ++record.query_count;
+  const auto elapsed_ms =
+      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - record.real_start)
+          .count();
   if (ret != ACL_ERROR_NONE) {
+    std::fprintf(stderr,
+                 "[HixlDiag][Channel] query event failed. req=%lu event=%p stream=%p queries=%lu "
+                 "elapsed_ms=%lld ret=%d\n",
+                 id, event, stream, record.query_count, static_cast<long long>(elapsed_ms), ret);
+    std::fflush(stderr);
     LLMLOGE(FAILED, "aclrtQueryEventStatus failed for req:%lu, ret:%d.", id, ret);
     aclrtDestroyEvent(event);
     stream_pool_->DestroyStream(stream);
@@ -265,11 +293,24 @@ Status Channel::GetTransferStatus(const TransferReq &req, TransferStatus &status
     return FAILED;
   }
   if (event_status != ACL_EVENT_RECORDED_STATUS_COMPLETE) {
+    if ((record.query_count & (record.query_count - 1U)) == 0U) {
+      std::fprintf(stderr,
+                   "[HixlDiag][Channel] waiting. req=%lu event=%p stream=%p op=%s descriptors=%zu "
+                   "queries=%lu elapsed_ms=%lld event_status=%d\n",
+                   id, event, stream, record.operation == READ ? "read" : "write", record.descriptor_count,
+                   record.query_count, static_cast<long long>(elapsed_ms), static_cast<int32_t>(event_status));
+      std::fflush(stderr);
+    }
     LLMLOGI("Transfer async request not yet completed, req:%lu.", id);
     status = TransferStatus::WAITING;
     return SUCCESS;
   }
   auto steam_status = aclrtSynchronizeStream(stream);
+  std::fprintf(stderr,
+               "[HixlDiag][Channel] event complete; synchronize returned. req=%lu event=%p stream=%p "
+               "queries=%lu elapsed_ms=%lld ret=%d\n",
+               id, event, stream, record.query_count, static_cast<long long>(elapsed_ms), steam_status);
+  std::fflush(stderr);
   if (steam_status != ACL_ERROR_NONE) {
     //stream synchronize failed
     status = TransferStatus::FAILED;
@@ -292,6 +333,10 @@ Status Channel::GetTransferStatus(const TransferReq &req, TransferStatus &status
 Status Channel::TransferAsync(TransferOp operation, const std::vector<TransferOpDesc> &op_descs,
                               aclrtStream stream) {
   auto trans_func = [this, operation, &stream](HcclOneSideOpDesc *descs, uint32_t desc_num) -> Status {
+    std::fprintf(stderr, "[HixlDiag][Channel] HCCL batch call begin. op=%s descriptors=%u stream=%p comm=%p rank=%u\n",
+                 operation == READ ? "read" : "write", desc_num, stream, channel_info_.comm,
+                 channel_info_.peer_rank_id);
+    std::fflush(stderr);
     HcclResult ret = HCCL_SUCCESS;
     if (operation == READ) {
       ret = llm::HcclAdapter::GetInstance().HcclBatchGet(channel_info_.comm, channel_info_.peer_rank_id,
@@ -300,6 +345,9 @@ Status Channel::TransferAsync(TransferOp operation, const std::vector<TransferOp
       ret = llm::HcclAdapter::GetInstance().HcclBatchPut(channel_info_.comm, channel_info_.peer_rank_id,
                                                          descs, desc_num, stream);
     }
+    std::fprintf(stderr, "[HixlDiag][Channel] HCCL batch call returned. op=%s descriptors=%u stream=%p ret=%d\n",
+                 operation == READ ? "read" : "write", desc_num, stream, static_cast<int32_t>(ret));
+    std::fflush(stderr);
     ADXL_CHK_BOOL_RET_STATUS(ret == HCCL_SUCCESS,
                              HcclError2AdxlStatus(ret),
                              "Failed to invoke %s, hccl_result = %d",

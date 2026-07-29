@@ -9,6 +9,7 @@
  */
 
 #include "adxl_inner_engine.h"
+#include <cstdio>
 #include "acl/acl.h"
 #include "hccl/hccl_adapter.h"
 #include "common/llm_utils.h"
@@ -631,6 +632,11 @@ Status AdxlInnerEngine::TransferAsync(const AscendString &remote_engine,
                            "Failed to get channel, remote_engine:%s", remote_engine.GetString());
   auto id = next_req_id_.fetch_add(1);
   req = reinterpret_cast<void *>(static_cast<uintptr_t>(id));
+  std::fprintf(stderr,
+               "[HixlDiag][ADXL] submit begin. req=%lu remote=%s op=%d descriptors=%zu route=%s\n", id,
+               remote_engine.GetString(), static_cast<int32_t>(operation), op_descs.size(),
+               fabric_mem_transfer_service_ != nullptr ? "fabric" : "channel");
+  std::fflush(stderr);
   std::lock_guard<std::mutex> transfer_lock(channel->GetTransferMutex());
   if (user_config_channel_pool_) {
     channel->SetHasTransferred(true);
@@ -648,6 +654,8 @@ Status AdxlInnerEngine::TransferAsync(const AscendString &remote_engine,
     trans_status = channel->TransferAsync(operation, op_descs, optional_args, req);
   }
   if (trans_status != SUCCESS) {
+    std::fprintf(stderr, "[HixlDiag][ADXL] submit failed. req=%lu ret=%u\n", id, trans_status);
+    std::fflush(stderr);
     LLMLOGE(trans_status, "Failed to transfer async, remote_engine:%s", remote_engine.GetString());
     ADXL_CHK_STATUS_RET(DisconnectOnError(remote_engine.GetString(), kConnectWhenTransferTimeout),
                         "Failed to disconnect on error.");
@@ -656,6 +664,8 @@ Status AdxlInnerEngine::TransferAsync(const AscendString &remote_engine,
   LLM_DISMISS_GUARD(transfer_count_guard);
   std::lock_guard<std::mutex> lock(req2channel_mutex_);
   req2channel_[id] = remote_engine;
+  std::fprintf(stderr, "[HixlDiag][ADXL] submit success. req=%lu\n", id);
+  std::fflush(stderr);
   return SUCCESS;
 }
 
